@@ -1,7 +1,13 @@
-node_modules
-dist
-dist-ssr
-.env.local
-*.local
-.DS_Store
+# Environment variables
 .env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+
+# Build files
+dist/
+
+# System files
+.DS_Store
