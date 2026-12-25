@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Environment variables
+.env
+
+# SQLite runtime database
+backend/storage/*.db
+
+# Uploaded and generated media
+backend/media/
+backend/uploads/
