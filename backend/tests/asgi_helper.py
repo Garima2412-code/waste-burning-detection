@@ -48,6 +48,7 @@ def asgi_request(
     }
 
     sent_body = False
+    response_done = anyio.Event()
     status_code = 500
     resp_headers: Dict[str, str] = {}
     resp_chunks: List[bytes] = []
@@ -57,6 +58,7 @@ def asgi_request(
         if not sent_body:
             sent_body = True
             return {"type": "http.request", "body": body, "more_body": False}
+        await response_done.wait()
         return {"type": "http.disconnect"}
 
     async def send(message: Dict[str, Any]) -> None:
@@ -69,6 +71,8 @@ def asgi_request(
             }
         elif message["type"] == "http.response.body":
             resp_chunks.append(message.get("body", b""))
+            if not message.get("more_body", False):
+                response_done.set()
 
     async def _run() -> None:
         await app(scope, receive, send)

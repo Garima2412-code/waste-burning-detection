@@ -40,6 +40,35 @@ class TestImagePipeline(unittest.TestCase):
         self.assertEqual(ext_p, ".png")
         self.assertEqual(img_p.mode, "RGBA")
 
+    def test_valid_webp_validation_and_saving(self):
+        webp_bytes = _make_image_bytes("WEBP")
+        img_w, ext_w, hash_w = validate_uploaded_image(
+            filename="capture.WEBP", content_type="image/webp", data=webp_bytes
+        )
+        self.assertEqual(ext_w, ".webp")
+        self.assertEqual(img_w.size, (320, 240))
+        self.assertEqual(len(hash_w), 64)
+
+        webp_rgba_bytes = _make_image_bytes("WEBP", mode="RGBA", color=(255, 120, 40, 200))
+        img_rgba, ext_rgba, _ = validate_uploaded_image(
+            filename="capture_rgba.webp", content_type="image/webp", data=webp_rgba_bytes
+        )
+        self.assertEqual(ext_rgba, ".webp")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            up_dir = Path(tmp) / "uploads"
+            out_dir = Path(tmp) / "outputs"
+            orig_path, orig_url = save_original_image(webp_bytes, ext_w, uploads_dir=up_dir)
+            self.assertTrue(orig_path.exists())
+            self.assertTrue(orig_url.endswith(".webp"))
+
+            ann_path, ann_url = save_annotated_image(img_rgba, ext_rgba, outputs_dir=out_dir)
+            self.assertTrue(ann_path.exists())
+            self.assertTrue(ann_url.endswith("_annotated.webp"))
+            with Image.open(ann_path) as saved:
+                self.assertEqual(saved.format, "WEBP")
+                self.assertEqual(saved.size, (320, 240))
+
     def test_invalid_uploads_rejected(self):
         # Empty file
         with self.assertRaises(ImageValidationError) as ctx:
@@ -49,9 +78,16 @@ class TestImagePipeline(unittest.TestCase):
         # Unsupported extension
         with self.assertRaises(ImageValidationError) as ctx:
             validate_uploaded_image(
-                filename="a.webp", content_type="image/webp", data=_make_image_bytes("WEBP")
+                filename="a.gif", content_type="image/gif", data=_make_image_bytes("GIF")
             )
         self.assertEqual(ctx.exception.status_code, 415)
+
+        # Mismatched extension (.webp containing PNG)
+        with self.assertRaises(ImageValidationError) as ctx:
+            validate_uploaded_image(
+                filename="mismatch.webp", content_type="image/webp", data=_make_image_bytes("PNG")
+            )
+        self.assertEqual(ctx.exception.status_code, 400)
 
         # Unsupported MIME
         with self.assertRaises(ImageValidationError) as ctx:

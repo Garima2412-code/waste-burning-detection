@@ -13,3 +13,8 @@ backend/storage/*.db
 # Uploaded and generated media
 backend/media/
 backend/uploads/
+backend/storage/media/
+
+# YOLO model weights and local inference outputs
+*.pt
+runs/
