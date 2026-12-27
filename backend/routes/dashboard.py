@@ -1,4 +1,4 @@
-"""Dashboard statistics endpoint matching Dashboard.jsx contract."""
+"""Dashboard statistics endpoint with role-aware metrics from live SQLite records."""
 
 from __future__ import annotations
 
@@ -6,8 +6,9 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from backend.auth import get_current_user
 from backend.database import db_session
 from backend.services.interventions import list_interventions
 
@@ -34,7 +35,9 @@ def _build_activity_series(incidents: List[Dict[str, Any]]) -> Dict[str, List[Di
                     "date": d.strftime("%d %b"),
                     "incidents": len(matches),
                     "critical": sum(
-                        1 for m in matches if str(m.get("risk_level", "")).lower() in {"high", "critical"}
+                        1
+                        for m in matches
+                        if str(m.get("risk_level", "")).lower() in {"high", "critical"}
                     ),
                     "resolved": sum(1 for m in matches if m.get("status") == "resolved"),
                 }
@@ -49,8 +52,13 @@ def _build_activity_series(incidents: List[Dict[str, Any]]) -> Dict[str, List[Di
 
 
 @router.get("/dashboard/stats")
-def get_dashboard_stats() -> Dict[str, Any]:
-    """Return aggregated counts, activity series, recent incidents, and priority interventions."""
+def get_dashboard_stats(
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Return aggregated counts, activity series, recent incidents, and role-scoped metrics."""
+    role = current_user.get("role", "operator")
+    user_id = current_user.get("id")
+
     with db_session() as conn:
         incidents = [
             dict(r)
@@ -58,10 +66,23 @@ def get_dashboard_stats() -> Dict[str, Any]:
                 "SELECT * FROM incidents ORDER BY timestamp DESC, created_at DESC"
             ).fetchall()
         ]
-        hotspots = [
-            dict(r) for r in conn.execute("SELECT * FROM hotspots").fetchall()
-        ]
+        hotspots = [dict(r) for r in conn.execute("SELECT * FROM hotspots").fetchall()]
         interventions = list_interventions(conn)
+
+        user_stats: Dict[str, Any] = {}
+        if role == "admin":
+            user_rows = conn.execute(
+                "SELECT role, is_active FROM users"
+            ).fetchall()
+            user_stats = {
+                "total_users": len(user_rows),
+                "active_users": sum(1 for u in user_rows if bool(u["is_active"])),
+                "users_by_role": {
+                    "admin": sum(1 for u in user_rows if u["role"] == "admin"),
+                    "operator": sum(1 for u in user_rows if u["role"] == "operator"),
+                    "officer": sum(1 for u in user_rows if u["role"] == "officer"),
+                },
+            }
 
     active_incidents = [i for i in incidents if i.get("status") == "active"]
     critical_incidents = [
@@ -85,7 +106,15 @@ def get_dashboard_stats() -> Dict[str, Any]:
         else None
     )
 
-    priority_interventions = [i for i in interventions if i.get("status") != "completed"][:4]
+    my_incidents = [i for i in incidents if i.get("owner_id") == user_id]
+    my_active = [i for i in my_incidents if i.get("status") == "active"]
+    my_resolved = [i for i in my_incidents if i.get("status") == "resolved"]
+
+    priority_interventions = (
+        [i for i in interventions if i.get("status") != "completed"][:4]
+        if role in ("admin", "officer")
+        else []
+    )
 
     return {
         "total_incidents": len(incidents),
@@ -94,12 +123,18 @@ def get_dashboard_stats() -> Dict[str, Any]:
         "critical_incidents": len(critical_incidents),
         "identified_hotspots": len(hotspots),
         "critical_hotspots": len(critical_hotspots),
+        "total_interventions": len(interventions),
         "pending_interventions": len(pending_iv),
         "in_progress_interventions": len(in_progress_iv),
         "completed_interventions": len(completed_iv),
         "resolved_last_7d": resolved_count,
         "avg_detection_confidence": avg_conf,
+        "my_incidents_count": len(my_incidents),
+        "my_active_incidents_count": len(my_active),
+        "my_resolved_incidents_count": len(my_resolved),
         "activity_series": _build_activity_series(incidents),
         "recent_incidents": incidents[:6],
+        "my_recent_incidents": my_incidents[:6],
         "priority_interventions": priority_interventions,
+        **user_stats,
     }

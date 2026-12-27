@@ -1,60 +1,147 @@
-import { NavLink } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   ScanSearch,
   AlertOctagon,
   MapPinned,
   ClipboardCheck,
+  Users,
+  LogOut,
   X,
-  Database,
   Radio,
 } from 'lucide-react';
-import { useDataMode } from '../../context/DataModeContext';
+import { ROLE_LABELS, useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
 
-const NAV_ITEMS = [
-  {
-    index: '01',
-    label: 'Overview',
-    subtitle: 'Operational Ledger',
-    to: '/',
-    icon: LayoutDashboard,
-    end: true,
-  },
-  {
-    index: '02',
-    label: 'AI Detection',
-    subtitle: 'POST /detect',
-    to: '/detection',
-    icon: ScanSearch,
-  },
-  {
-    index: '03',
-    label: 'Incidents',
-    subtitle: 'GET /incidents',
-    to: '/incidents',
-    icon: AlertOctagon,
-  },
-  {
-    index: '04',
-    label: 'Hotspots',
-    subtitle: 'GET /hotspots',
-    to: '/hotspots',
-    icon: MapPinned,
-  },
-  {
-    index: '05',
-    label: 'Interventions',
-    subtitle: 'PATCH /interventions',
-    to: '/interventions',
-    icon: ClipboardCheck,
-  },
-];
+const NAV_BY_ROLE = {
+  admin: [
+    {
+      index: '01',
+      label: 'Admin Dashboard',
+      subtitle: 'System Overview',
+      to: '/admin/dashboard',
+      icon: LayoutDashboard,
+    },
+    {
+      index: '02',
+      label: 'User Management',
+      subtitle: 'Roles & Access',
+      to: '/admin/users',
+      icon: Users,
+    },
+    {
+      index: '03',
+      label: 'AI Detection',
+      subtitle: 'POST /detect',
+      to: '/detection',
+      icon: ScanSearch,
+    },
+    {
+      index: '04',
+      label: 'Incidents',
+      subtitle: 'GET /incidents',
+      to: '/incidents',
+      icon: AlertOctagon,
+    },
+    {
+      index: '05',
+      label: 'Hotspots',
+      subtitle: 'GET /hotspots',
+      to: '/hotspots',
+      icon: MapPinned,
+    },
+    {
+      index: '06',
+      label: 'Interventions',
+      subtitle: 'PATCH /interventions',
+      to: '/interventions',
+      icon: ClipboardCheck,
+    },
+  ],
+  operator: [
+    {
+      index: '01',
+      label: 'Dashboard',
+      subtitle: 'Operator Console',
+      to: '/operator/dashboard',
+      icon: LayoutDashboard,
+    },
+    {
+      index: '02',
+      label: 'Upload & Detect',
+      subtitle: 'POST /detect',
+      to: '/operator/upload',
+      icon: ScanSearch,
+    },
+    {
+      index: '03',
+      label: 'Incidents',
+      subtitle: 'Reports & Tracking',
+      to: '/operator/incidents',
+      icon: AlertOctagon,
+    },
+    {
+      index: '04',
+      label: 'Hotspots',
+      subtitle: 'Cluster Map',
+      to: '/operator/hotspots',
+      icon: MapPinned,
+    },
+  ],
+  officer: [
+    {
+      index: '01',
+      label: 'Dashboard',
+      subtitle: 'Officer Console',
+      to: '/officer/dashboard',
+      icon: LayoutDashboard,
+    },
+    {
+      index: '02',
+      label: 'Incidents',
+      subtitle: 'Reported Events',
+      to: '/officer/incidents',
+      icon: AlertOctagon,
+    },
+    {
+      index: '03',
+      label: 'Hotspots',
+      subtitle: 'Risk Clusters',
+      to: '/officer/hotspots',
+      icon: MapPinned,
+    },
+    {
+      index: '04',
+      label: 'Interventions',
+      subtitle: 'Assign & Track',
+      to: '/officer/interventions',
+      icon: ClipboardCheck,
+    },
+  ],
+};
 
 export function Sidebar({ mobileOpen, onClose }) {
-  const { useMockData, toggleDataMode, apiBaseUrl } = useDataMode();
+  const { user, logout } = useAuth();
+  const { addToast } = useToast();
+  const navigate = useNavigate();
+
+  const role = user?.role || 'operator';
+  const navItems = NAV_BY_ROLE[role] || NAV_BY_ROLE.operator;
+
+  const handleSignOut = async () => {
+    await logout();
+    onClose?.();
+    addToast({
+      title: 'Signed out',
+      message: 'Your authenticated session has ended.',
+      type: 'info',
+      duration: 2600,
+    });
+    navigate('/login', { replace: true });
+  };
 
   const content = (
-    <aside className="flex h-full w-[256px] flex-col bg-[#18231F] text-[#F5F5EF] border-r border-[#2E4039]">
+    <aside className="flex h-full w-[256px] flex-col border-r border-[#2E4039] bg-[#18231F] text-[#F5F5EF]">
       {/* Brand mark */}
       <div className="flex h-[68px] items-center justify-between border-b border-[#2A3A33] px-5">
         <div className="flex items-center gap-3">
@@ -91,19 +178,18 @@ export function Sidebar({ mobileOpen, onClose }) {
       {/* Section label */}
       <div className="px-5 pt-6 pb-2">
         <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#879B86]">
-          Monitoring Console
+          {ROLE_LABELS[role] || 'Monitoring'} Console
         </p>
       </div>
 
       {/* Navigation links */}
-      <nav className="flex-1 space-y-1 px-3 py-1" aria-label="Primary navigation">
-        {NAV_ITEMS.map((item) => {
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-1" aria-label="Primary navigation">
+        {navItems.map((item) => {
           const Icon = item.icon;
           return (
             <NavLink
               key={item.to}
               to={item.to}
-              end={item.end}
               onClick={onClose}
               className={({ isActive }) =>
                 `group relative flex items-center gap-3 rounded-[2px] px-3 py-2.5 transition-colors ${
@@ -145,44 +231,32 @@ export function Sidebar({ mobileOpen, onClose }) {
         })}
       </nav>
 
-      {/* Data source control */}
+      {/* Authenticated user profile & sign out */}
       <div className="border-t border-[#2A3A33] p-4">
         <div className="rounded-[2px] border border-[#30423A] bg-[#1F2D27] p-3">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#879B86]">
-              Data Source
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#D97745]">
+              {ROLE_LABELS[role] || role}
             </span>
-            <span
-              className={`inline-flex items-center gap-1 font-mono text-[10px] uppercase ${
-                useMockData ? 'text-[#D97745]' : 'text-[#8EC08E]'
-              }`}
-            >
-              {useMockData ? (
-                <Database className="h-3 w-3" />
-              ) : (
-                <Radio className="h-3 w-3" />
-              )}
-              {useMockData ? 'Demo' : 'Live API'}
+            <span className="inline-flex items-center gap-1 font-mono text-[9.5px] uppercase text-[#8EC08E]">
+              <Radio className="h-2.5 w-2.5" />
+              Active
             </span>
           </div>
-          <p className="mt-1.5 truncate font-mono text-[10px] text-[#9EB09E]" title={apiBaseUrl}>
-            {apiBaseUrl}
+          <p className="mt-1.5 truncate text-[13px] font-semibold text-[#F5F5EF]">
+            {user?.name || 'Authenticated User'}
+          </p>
+          <p className="truncate font-mono text-[10px] text-[#9EB09E]" title={user?.email}>
+            {user?.email}
           </p>
           <button
             type="button"
-            onClick={toggleDataMode}
-            className="mt-2.5 w-full rounded-[2px] border border-[#42574C] bg-[#18231F] px-2.5 py-1.5 font-mono text-[10.5px] font-medium text-[#E5EAE4] transition-colors hover:border-[#D97745] hover:text-[#F5F5EF]"
+            onClick={handleSignOut}
+            className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-[2px] border border-[#42574C] bg-[#18231F] px-2.5 py-1.5 font-mono text-[10.5px] font-medium text-[#E5EAE4] transition-colors hover:border-[#B84D43] hover:bg-[#B84D43]/15 hover:text-[#F5F5EF]"
           >
-            {useMockData ? 'Switch to Live FastAPI' : 'Switch to Demo Dataset'}
+            <LogOut className="h-3.5 w-3.5" />
+            Sign Out
           </button>
-        </div>
-
-        <div className="mt-3 flex items-center justify-between px-1">
-          <div>
-            <p className="text-[11px] font-medium text-[#DCE3DB]">Frontend Module</p>
-            <p className="font-mono text-[9.5px] text-[#7E9281]">Member 1 · Garima Rana</p>
-          </div>
-          <span className="font-mono text-[9.5px] text-[#6A7F6E]">v1.0</span>
         </div>
       </div>
     </aside>
@@ -190,12 +264,10 @@ export function Sidebar({ mobileOpen, onClose }) {
 
   return (
     <>
-      {/* Desktop fixed sidebar */}
       <div className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:block lg:w-[256px]">
         {content}
       </div>
 
-      {/* Mobile slide-over drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <button

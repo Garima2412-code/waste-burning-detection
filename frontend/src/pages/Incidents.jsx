@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Search, RotateCcw, RefreshCw, Eye, ArrowUpDown } from 'lucide-react';
 import { getIncidents } from '../services/api';
 import { useAsyncData } from '../hooks/useAsyncData';
+import { useAuth } from '../context/AuthContext';
 import { useDataMode } from '../context/DataModeContext';
 import { useToast } from '../context/ToastContext';
 import { PageHeader, PanelSkeleton } from '../components/common/PageHeader';
@@ -51,6 +52,7 @@ const SORT_OPTIONS = [
 
 export default function Incidents() {
   const { addToast } = useToast();
+  const { user } = useAuth();
   const { useMockData, demoIncidents } = useDataMode();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -60,6 +62,7 @@ export default function Incidents() {
     searchParams.get('risk') ? normalizeRiskLevel(searchParams.get('risk')) : 'all'
   );
   const [status, setStatus] = useState(searchParams.get('status') || 'all');
+  const [mineOnly, setMineOnly] = useState(searchParams.get('mine') === 'true');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [sortBy, setSortBy] = useState('date_desc');
@@ -88,9 +91,10 @@ export default function Incidents() {
         status,
         start_date: startDate,
         end_date: endDate,
+        mine: mineOnly,
       }),
     mockData: demoIncidents,
-    deps: [search, detectionType, riskLevel, status, startDate, endDate],
+    deps: [search, detectionType, riskLevel, status, startDate, endDate, mineOnly],
   });
 
   const rawIncidents = useMemo(() => {
@@ -140,6 +144,7 @@ export default function Incidents() {
     detectionType !== 'all' ||
     riskLevel !== 'all' ||
     status !== 'all' ||
+    mineOnly ||
     startDate !== '' ||
     endDate !== '' ||
     sortBy !== 'date_desc';
@@ -149,6 +154,7 @@ export default function Incidents() {
     setDetectionType('all');
     setRiskLevel('all');
     setStatus('all');
+    setMineOnly(false);
     setStartDate('');
     setEndDate('');
     setSortBy('date_desc');
@@ -317,6 +323,20 @@ export default function Incidents() {
                 ))}
               </select>
             </label>
+
+            {user?.role === 'operator' && (
+              <button
+                type="button"
+                onClick={() => setMineOnly((v) => !v)}
+                className={`rounded-[2px] border px-2.5 py-1 font-mono text-[10.5px] font-medium uppercase tracking-[0.04em] transition-colors ${
+                  mineOnly
+                    ? 'border-[#18231F] bg-[#18231F] text-[#F5F5EF]'
+                    : 'border-[#C5C5B8] bg-[#F5F5EF] text-[#3E4B43] hover:border-[#18231F]'
+                }`}
+              >
+                My Submissions Only
+              </button>
+            )}
           </div>
 
           <p className="font-mono text-[11px] text-[#526B52]">

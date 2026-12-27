@@ -482,6 +482,8 @@ def persist_detection_and_link_incident(
     longitude: Optional[float] = None,
     timestamp: Optional[str] = None,
     notes: str = "",
+    owner_id: Optional[str] = None,
+    reported_by: str = "AI Detection Pipeline",
 ) -> Dict[str, Any]:
     """Save detection record and, when confirmed with coordinates, create an incident and update hotspots."""
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -521,8 +523,9 @@ def persist_detection_and_link_incident(
                 INSERT INTO incidents (
                     id, title, location, zone, latitude, longitude, timestamp,
                     detection_type, confidence, risk_level, status, hotspot_id,
-                    reported_by, notes, image_url, annotated_image_url, image_hash, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NULL, ?, ?, ?, ?, ?, ?)
+                    reported_by, notes, image_url, annotated_image_url, image_hash,
+                    owner_id, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NULL, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     incident_id,
@@ -535,11 +538,12 @@ def persist_detection_and_link_incident(
                     top_label,
                     top_confidence,
                     risk_level,
-                    "AI Detection Pipeline",
+                    reported_by,
                     notes.strip(),
                     original_image_url,
                     annotated_image_url,
                     image_hash,
+                    owner_id,
                     now_iso,
                 ),
             )
@@ -556,8 +560,8 @@ def persist_detection_and_link_incident(
         INSERT INTO detections (
             id, image_hash, original_image_url, annotated_image_url,
             detected, label, confidence, risk_level, detections_json,
-            latitude, longitude, timestamp, incident_id, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            latitude, longitude, timestamp, incident_id, owner_id, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             det_id,
@@ -573,6 +577,7 @@ def persist_detection_and_link_incident(
             float(longitude) if is_valid_coordinate(latitude, longitude) else None,
             ts_iso,
             incident_id,
+            owner_id,
             now_iso,
         ),
     )

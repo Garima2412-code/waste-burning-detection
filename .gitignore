@@ -6,9 +6,12 @@ venv/
 
 # Environment variables
 .env
+backend/.env
+frontend/.env
 
-# SQLite runtime database
+# SQLite runtime database & local JWT secret
 backend/storage/*.db
+backend/storage/.jwt_secret
 
 # Uploaded and generated media
 backend/media/

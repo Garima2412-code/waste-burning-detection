@@ -6,8 +6,9 @@ from email.parser import BytesParser
 from email.policy import default as email_default_policy
 from typing import Any, Dict, Optional, Tuple
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
+from backend.auth import require_operator
 from backend.database import db_session
 from backend.services.clustering import is_valid_coordinate
 from backend.services.detection_service import (
@@ -98,7 +99,10 @@ def _parse_optional_float(value: Optional[str], field_name: str) -> Optional[flo
 
 
 @router.post("/detect")
-async def detect_waste_burning(request: Request) -> Dict[str, Any]:
+async def detect_waste_burning(
+    request: Request,
+    current_user: Dict[str, Any] = Depends(require_operator),
+) -> Dict[str, Any]:
     """Validate uploaded image, preprocess for YOLO, run detection, save images, and link incident."""
     filename, mime_type, data, fields = await _parse_multipart(request)
 
@@ -148,6 +152,8 @@ async def detect_waste_burning(request: Request) -> Dict[str, Any]:
             longitude=lng,
             timestamp=fields.get("timestamp"),
             notes=fields.get("notes", ""),
+            owner_id=current_user["id"],
+            reported_by=current_user["name"],
         )
 
     return result

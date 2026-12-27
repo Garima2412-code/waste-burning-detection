@@ -1,8 +1,12 @@
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, MapPin } from 'lucide-react';
 import { RiskBadge, StatusBadge } from '../common/StatusBadge';
+import { useAuth } from '../../context/AuthContext';
 
 export function PriorityInterventionsPanel({ interventions = [] }) {
+  const { user } = useAuth();
+  const managePath = user?.role === 'officer' ? '/officer/interventions' : '/interventions';
+
   return (
     <div className="flex h-full flex-col rounded-[2px] border border-[#C5C5B8] bg-[#FCFCF8]">
       <div className="flex items-center justify-between border-b border-[#DADAD0] px-5 py-4">
@@ -15,7 +19,7 @@ export function PriorityInterventionsPanel({ interventions = [] }) {
           </h2>
         </div>
         <Link
-          to="/interventions"
+          to={managePath}
           className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-[#18231F] hover:text-[#D97745]"
         >
           Manage <ArrowUpRight className="h-3.5 w-3.5" />

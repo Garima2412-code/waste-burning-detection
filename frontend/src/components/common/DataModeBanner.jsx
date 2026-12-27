@@ -32,14 +32,12 @@ export function DataModeBanner({ contextLabel = 'module' }) {
 }
 
 export function ErrorStateBanner({ error, onRetry, endpoint }) {
-  const { toggleDataMode } = useDataMode();
-
   return (
     <div className="rounded-[2px] border border-[#B84D43]/40 border-l-[3px] border-l-[#B84D43] bg-[#FCFCF8] p-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="max-w-2xl">
           <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-[#B84D43]">
-            API Connection Unavailable
+            {error?.status === 403 ? 'Access Denied (403)' : 'API Connection Unavailable'}
           </p>
           <h3 className="mt-1 text-[16px] font-semibold text-[#18231F]">
             Could not fetch data from {endpoint}
@@ -60,13 +58,6 @@ export function ErrorStateBanner({ error, onRetry, endpoint }) {
               Retry Request
             </button>
           )}
-          <button
-            type="button"
-            onClick={toggleDataMode}
-            className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#C5C5B8] bg-[#F5F5EF] px-3.5 py-2 text-[12px] font-medium text-[#18231F] transition-colors hover:border-[#18231F]"
-          >
-            Preview Demo Data
-          </button>
         </div>
       </div>
     </div>

@@ -1,9 +1,18 @@
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Eye } from 'lucide-react';
 import { RiskBadge, StatusBadge, ConfidenceBar } from '../common/StatusBadge';
+import { useAuth } from '../../context/AuthContext';
 import { formatDateTime, formatRelativeTime, getDetectionLabel } from '../../utils/formatters';
 
 export function RecentIncidentsPanel({ incidents = [], onSelectIncident }) {
+  const { user } = useAuth();
+  const registryPath =
+    user?.role === 'operator'
+      ? '/operator/incidents'
+      : user?.role === 'officer'
+      ? '/officer/incidents'
+      : '/incidents';
+
   return (
     <div className="flex h-full flex-col rounded-[2px] border border-[#C5C5B8] bg-[#FCFCF8]">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DADAD0] px-5 py-4">
@@ -16,7 +25,7 @@ export function RecentIncidentsPanel({ incidents = [], onSelectIncident }) {
           </h2>
         </div>
         <Link
-          to="/incidents"
+          to={registryPath}
           className="inline-flex items-center gap-1 rounded-[2px] border border-[#C5C5B8] bg-[#F5F5EF] px-2.5 py-1 font-mono text-[10.5px] font-medium text-[#18231F] transition-colors duration-200 hover:border-[#18231F] hover:bg-[#18231F] hover:text-[#F5F5EF]"
         >
           Open Full Registry <ArrowUpRight className="h-3.5 w-3.5" />

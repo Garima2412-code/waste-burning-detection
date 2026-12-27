@@ -10,8 +10,9 @@ from PIL import Image, ImageDraw
 
 from backend import config
 from backend.app import create_app
-from backend.database import init_db
+from backend.database import db_session, init_db
 from backend.services import detection_service
+from backend.services.auth_service import create_access_token, create_user
 from backend.tests.asgi_helper import asgi_request, build_multipart_body
 
 
@@ -56,6 +57,17 @@ class TestDetectionAndAPI(unittest.TestCase):
         detection_service.reset_yolo_model_cache()
         init_db()
         self.app = create_app()
+        with db_session() as conn:
+            admin = create_user(
+                conn,
+                name="Test Admin",
+                email="test-admin@wastewatch.local",
+                password="Password123!",
+                role="admin",
+                allow_admin=True,
+            )
+        token, _ = create_access_token(admin)
+        self.auth_header = {"authorization": f"Bearer {token}"}
 
     def tearDown(self):
         config.STORAGE_DIR = self._orig_storage
@@ -88,7 +100,11 @@ class TestDetectionAndAPI(unittest.TestCase):
             file_mime="image/jpeg",
         )
         status, _, resp_bytes = asgi_request(
-            self.app, "POST", "/detect", headers={"content-type": ctype}, raw_body=body
+            self.app,
+            "POST",
+            "/detect",
+            headers={**self.auth_header, "content-type": ctype},
+            raw_body=body,
         )
         self.assertEqual(status, 200)
         data = json.loads(resp_bytes)
@@ -130,7 +146,11 @@ class TestDetectionAndAPI(unittest.TestCase):
             file_mime="image/jpeg",
         )
         status2, _, resp_bytes2 = asgi_request(
-            self.app, "POST", "/detect", headers={"content-type": ctype2}, raw_body=body2
+            self.app,
+            "POST",
+            "/detect",
+            headers={**self.auth_header, "content-type": ctype2},
+            raw_body=body2,
         )
         self.assertEqual(status2, 200)
         data2 = json.loads(resp_bytes2)
@@ -138,28 +158,32 @@ class TestDetectionAndAPI(unittest.TestCase):
         self.assertEqual(data2["incident_id"], data["incident_id"])
 
         # Verify GET /incidents has 1 incident and GET /hotspots has 1 hotspot
-        _, _, inc_body = asgi_request(self.app, "GET", "/incidents")
+        _, _, inc_body = asgi_request(self.app, "GET", "/incidents", headers=self.auth_header)
         incidents = json.loads(inc_body)
         self.assertEqual(len(incidents), 1)
 
-        _, _, hs_body = asgi_request(self.app, "GET", "/hotspots")
+        _, _, hs_body = asgi_request(self.app, "GET", "/hotspots", headers=self.auth_header)
         hotspots = json.loads(hs_body)
         self.assertEqual(len(hotspots), 1)
         self.assertEqual(hotspots[0]["incident_count"], 1)
 
         # Verify GET /interventions & PATCH /interventions/{id} & dashboard stats sync
-        _, _, iv_body = asgi_request(self.app, "GET", "/interventions")
+        _, _, iv_body = asgi_request(self.app, "GET", "/interventions", headers=self.auth_header)
         interventions = json.loads(iv_body)
         self.assertEqual(len(interventions), 1)
         iv_id = interventions[0]["id"]
 
         p_status, _, p_body = asgi_request(
-            self.app, "PATCH", f"/interventions/{iv_id}", json_body={"status": "in_progress"}
+            self.app,
+            "PATCH",
+            f"/interventions/{iv_id}",
+            headers=self.auth_header,
+            json_body={"status": "in_progress"},
         )
         self.assertEqual(p_status, 200)
         self.assertEqual(json.loads(p_body)["status"], "in_progress")
 
-        _, _, stats_body = asgi_request(self.app, "GET", "/dashboard/stats")
+        _, _, stats_body = asgi_request(self.app, "GET", "/dashboard/stats", headers=self.auth_header)
         stats = json.loads(stats_body)
         self.assertEqual(stats["total_incidents"], 1)
         self.assertEqual(stats["identified_hotspots"], 1)
@@ -176,7 +200,11 @@ class TestDetectionAndAPI(unittest.TestCase):
             file_mime="image/jpeg",
         )
         status, _, resp_bytes = asgi_request(
-            self.app, "POST", "/detect", headers={"content-type": ctype}, raw_body=body
+            self.app,
+            "POST",
+            "/detect",
+            headers={**self.auth_header, "content-type": ctype},
+            raw_body=body,
         )
         self.assertEqual(status, 200)
         data = json.loads(resp_bytes)
@@ -193,7 +221,11 @@ class TestDetectionAndAPI(unittest.TestCase):
             file_mime="image/jpeg",
         )
         bad_status, _, _ = asgi_request(
-            self.app, "POST", "/detect", headers={"content-type": bad_ctype}, raw_body=bad_body
+            self.app,
+            "POST",
+            "/detect",
+            headers={**self.auth_header, "content-type": bad_ctype},
+            raw_body=bad_body,
         )
         self.assertEqual(bad_status, 400)
 
@@ -211,7 +243,11 @@ class TestDetectionAndAPI(unittest.TestCase):
             file_mime="image/webp",
         )
         status, _, resp_bytes = asgi_request(
-            self.app, "POST", "/detect", headers={"content-type": ctype}, raw_body=body
+            self.app,
+            "POST",
+            "/detect",
+            headers={**self.auth_header, "content-type": ctype},
+            raw_body=body,
         )
         self.assertEqual(status, 200)
         data = json.loads(resp_bytes)

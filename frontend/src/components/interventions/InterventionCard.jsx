@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MapPin, Calendar, Users, ArrowRight, Loader2 } from 'lucide-react';
+import { MapPin, Calendar, Users, ArrowRight, Loader2, History, UserCheck } from 'lucide-react';
 import { RiskBadge, StatusBadge } from '../common/StatusBadge';
 import { formatDateTime, normalizeRiskLevel } from '../../utils/formatters';
 
@@ -9,7 +9,12 @@ const STATUS_OPTIONS = [
   { value: 'completed', label: 'Completed' },
 ];
 
-export function InterventionCard({ intervention, onUpdateStatus, isUpdating }) {
+export function InterventionCard({
+  intervention,
+  onUpdateStatus,
+  onViewHistory,
+  isUpdating,
+}) {
   const [selectedStatus, setSelectedStatus] = useState(intervention.status);
 
   const normalizedPriority = normalizeRiskLevel(intervention.priority);
@@ -60,9 +65,9 @@ export function InterventionCard({ intervention, onUpdateStatus, isUpdating }) {
           )}
         </div>
 
-        <div className="mt-4 rounded-[2px] border border-[#E3E3D9] bg-[#F5F5EF]/80 p-3.5">
+        <div className="mt-4 rounded-[2px] border border-[#E3E3D9] bg-[#F5F5EF] p-3.5">
           <p className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[#526B52]">
-            Recommended Action (From Backend)
+            Recommended Action
           </p>
           <p className="mt-1.5 text-[13px] leading-relaxed text-[#2E3A34]">
             {intervention.recommendation}
@@ -75,9 +80,16 @@ export function InterventionCard({ intervention, onUpdateStatus, isUpdating }) {
             <span>{intervention.estimated_impact}</span>
           </p>
         )}
+
+        {intervention.assigned_officer_name && (
+          <p className="mt-2.5 inline-flex items-center gap-1.5 rounded-[2px] border border-[#DADAD0] bg-[#F5F5EF] px-2.5 py-1 font-mono text-[10.5px] text-[#18231F]">
+            <UserCheck className="h-3.5 w-3.5 text-[#526B52]" />
+            Assigned Officer: {intervention.assigned_officer_name}
+          </p>
+        )}
       </div>
 
-      <div className="flex flex-col gap-3 border-t border-[#DADAD0] bg-[#F5F5EF]/60 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 border-t border-[#DADAD0] bg-[#F5F5EF] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           {intervention.assigned_unit && (
             <p className="flex items-center gap-1.5 truncate text-[12px] font-medium text-[#18231F]">
@@ -90,30 +102,43 @@ export function InterventionCard({ intervention, onUpdateStatus, isUpdating }) {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <label
-            htmlFor={`status-${intervention.id}`}
-            className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#5B695F]"
-          >
-            Status
-          </label>
-          <div className="relative">
-            <select
-              id={`status-${intervention.id}`}
-              value={isUpdating ? selectedStatus : intervention.status}
-              disabled={isUpdating}
-              onChange={(e) => handleStatusChange(e.target.value)}
-              className="appearance-none rounded-[2px] border border-[#C5C5B8] bg-[#FCFCF8] py-1.5 pr-7 pl-2.5 font-mono text-[11px] font-medium text-[#18231F] transition-colors focus:border-[#18231F] focus:outline-none disabled:opacity-60"
+        <div className="flex flex-wrap items-center gap-2">
+          {onViewHistory && (
+            <button
+              type="button"
+              onClick={() => onViewHistory(intervention)}
+              className="inline-flex items-center gap-1 rounded-[2px] border border-[#C5C5B8] bg-[#FCFCF8] px-2.5 py-1.5 font-mono text-[10.5px] text-[#18231F] hover:border-[#18231F]"
             >
-              {STATUS_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-            {isUpdating && (
-              <Loader2 className="pointer-events-none absolute top-2 right-2 h-3.5 w-3.5 animate-spin text-[#D97745]" />
-            )}
+              <History className="h-3 w-3 text-[#526B52]" />
+              History
+            </button>
+          )}
+
+          <div className="flex items-center gap-1.5">
+            <label
+              htmlFor={`status-${intervention.id}`}
+              className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#5B695F]"
+            >
+              Status
+            </label>
+            <div className="relative">
+              <select
+                id={`status-${intervention.id}`}
+                value={isUpdating ? selectedStatus : intervention.status}
+                disabled={isUpdating}
+                onChange={(e) => handleStatusChange(e.target.value)}
+                className="appearance-none rounded-[2px] border border-[#C5C5B8] bg-[#FCFCF8] py-1.5 pr-7 pl-2.5 font-mono text-[11px] font-medium text-[#18231F] transition-colors focus:border-[#18231F] focus:outline-none disabled:opacity-60"
+              >
+                {STATUS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              {isUpdating && (
+                <Loader2 className="pointer-events-none absolute top-2 right-2 h-3.5 w-3.5 animate-spin text-[#D97745]" />
+              )}
+            </div>
           </div>
         </div>
       </div>

@@ -15,8 +15,9 @@ from PIL import Image
 
 from backend import config
 from backend.app import create_app
-from backend.database import init_db
+from backend.database import db_session, init_db
 from backend.services import detection_service
+from backend.services.auth_service import create_access_token, create_user
 from backend.services.image_service import preprocess_for_yolo
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -297,6 +298,16 @@ class TestYOLORealModelIntegration(unittest.TestCase):
         detection_service.reset_yolo_model_cache()
         init_db()
         self.app = create_app()
+        with db_session() as conn:
+            op = create_user(
+                conn,
+                name="YOLO Test Operator",
+                email="yolo-op@wastewatch.test",
+                password="Password123!",
+                role="operator",
+            )
+        token, _ = create_access_token(op)
+        self.auth_header = {"Authorization": f"Bearer {token}"}
 
     def tearDown(self) -> None:
         config.STORAGE_DIR = self._orig_storage
@@ -331,6 +342,7 @@ class TestYOLORealModelIntegration(unittest.TestCase):
             ) as client:
                 return await client.post(
                     "/detect",
+                    headers=self.auth_header,
                     files={"file": ("clean.jpg", clean_bytes, "image/jpeg")},
                 )
 
@@ -361,6 +373,7 @@ class TestYOLORealModelIntegration(unittest.TestCase):
             ) as client:
                 det_resp = await client.post(
                     "/detect",
+                    headers=self.auth_header,
                     files={"file": ("example_1.jpg", img_bytes, "image/jpeg")},
                     data={
                         "location": "Smoke Test Location",

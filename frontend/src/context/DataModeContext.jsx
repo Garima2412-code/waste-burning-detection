@@ -9,16 +9,10 @@ import {
 
 const DataModeContext = createContext(null);
 
+// Default strictly to live FastAPI backend; only enable demo data if explicitly set to "true".
 const initialMockFlag =
-  String(import.meta.env.VITE_USE_MOCK_DATA ?? 'true').toLowerCase() !== 'false';
+  String(import.meta.env.VITE_USE_MOCK_DATA ?? 'false').toLowerCase() === 'true';
 
-/**
- * Manages Demo vs Live API mode and holds shared Demo Mode state so updates
- * (e.g. changing an intervention status on /interventions) immediately propagate
- * to Overview Dashboard metrics and hotspot summaries while in Demo Mode.
- *
- * In Live API Mode, all pages fetch and mutate directly via src/services/api.js.
- */
 export function DataModeProvider({ children }) {
   const [useMockData, setUseMockData] = useState(initialMockFlag);
   const [demoInterventions, setDemoInterventions] = useState(MOCK_INTERVENTIONS);

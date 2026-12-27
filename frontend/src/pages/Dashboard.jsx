@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { RefreshCw, Layers, ArrowUpRight, MapPin } from 'lucide-react';
+import { RefreshCw, Layers, ArrowUpRight, MapPin, Users } from 'lucide-react';
 import {
   getDashboardStats,
   getHotspots,
   getIncidents,
 } from '../services/api';
 import { useAsyncData } from '../hooks/useAsyncData';
+import { useAuth } from '../context/AuthContext';
 import { useDataMode } from '../context/DataModeContext';
 import { useToast } from '../context/ToastContext';
 import { PageHeader, PanelSkeleton } from '../components/common/PageHeader';
@@ -21,6 +22,7 @@ import { IncidentDetailDrawer } from '../components/incidents/IncidentDetailDraw
 
 export default function Dashboard() {
   const { addToast } = useToast();
+  const { user } = useAuth();
   const {
     useMockData,
     demoDashboardStats,
@@ -157,6 +159,44 @@ export default function Dashboard() {
               <RefreshCw className="h-3.5 w-3.5 animate-spin" />
               Synchronizing dashboard metrics, map layers, and incident records...
             </div>
+          )}
+
+          {/* Admin-only registered users & system governance strip */}
+          {user?.role === 'admin' && stats?.total_users !== undefined && (
+            <section className="flex flex-col gap-4 rounded-[2px] border border-[#C5C5B8] border-l-[3px] border-l-[#526B52] bg-[#FCFCF8] p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-6">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-[2px] bg-[#18231F] text-[#D97745]">
+                    <Users className="h-4.5 w-4.5" />
+                  </div>
+                  <div>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#526B52]">
+                      Registered Users
+                    </p>
+                    <p className="font-mono text-[22px] font-semibold leading-tight tabular-nums text-[#18231F]">
+                      {stats.total_users}{' '}
+                      <span className="text-[11px] font-normal text-[#5B695F]">
+                        ({stats.active_users} active)
+                      </span>
+                    </p>
+                  </div>
+                </div>
+                {stats.users_by_role && (
+                  <div className="flex flex-wrap items-center gap-4 border-l border-[#DADAD0] pl-6 font-mono text-[11px] text-[#3E4B43]">
+                    <span>{stats.users_by_role.admin} Admins</span>
+                    <span>{stats.users_by_role.operator} Operators</span>
+                    <span>{stats.users_by_role.officer} Officers</span>
+                    <span>{stats.total_interventions ?? 0} Total Interventions</span>
+                  </div>
+                )}
+              </div>
+              <Link
+                to="/admin/users"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-[2px] bg-[#18231F] px-3.5 py-2 font-mono text-[11px] font-medium text-[#F5F5EF] hover:bg-[#2E4039]"
+              >
+                Manage Users <ArrowUpRight className="h-3.5 w-3.5 text-[#D97745]" />
+              </Link>
+            </section>
           )}
 
           {/* Asymmetric KPI Ledger — all four sections clickable */}

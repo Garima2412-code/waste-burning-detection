@@ -1,4 +1,4 @@
-"""Incidents query and creation endpoints."""
+"""Incidents query and creation endpoints with authentication and ownership tracking."""
 
 from __future__ import annotations
 
@@ -6,8 +6,9 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
+from backend.auth import get_current_user, require_operator
 from backend.database import db_session
 from backend.schemas import IncidentCreate
 from backend.services.clustering import is_valid_coordinate
@@ -24,10 +25,16 @@ def get_incidents(
     detection_type: Optional[str] = Query(default=None),
     risk_level: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default=None),
+    mine: bool = Query(default=False),
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> List[Dict[str, Any]]:
-    """List incidents with optional filtering."""
+    """List incidents with optional filtering (requires authenticated user)."""
     clauses: List[str] = []
     params: List[Any] = []
+
+    if mine:
+        clauses.append("owner_id = ?")
+        params.append(current_user["id"])
 
     if search and search.strip():
         q = f"%{search.strip().lower()}%"
@@ -69,9 +76,25 @@ def get_incidents(
     return [dict(r) for r in rows]
 
 
+@router.get("/incidents/{incident_id}")
+def get_incident_by_id(
+    incident_id: str,
+    _current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Fetch a single incident record by ID."""
+    with db_session() as conn:
+        row = conn.execute("SELECT * FROM incidents WHERE id = ?", (incident_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Incident '{incident_id}' not found.")
+    return dict(row)
+
+
 @router.post("/incidents", status_code=201)
-def create_incident(payload: IncidentCreate) -> Dict[str, Any]:
-    """Create an incident record and recompute hotspot clusters."""
+def create_incident(
+    payload: IncidentCreate,
+    current_user: Dict[str, Any] = Depends(require_operator),
+) -> Dict[str, Any]:
+    """Create an incident record linked to the authenticated operator/admin and recompute hotspots."""
     if (payload.latitude is None) != (payload.longitude is None):
         raise HTTPException(
             status_code=400,
@@ -88,6 +111,7 @@ def create_incident(payload: IncidentCreate) -> Dict[str, Any]:
     inc_id = f"INC-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
     title = payload.title or f"{payload.detection_type.replace('_', ' ').title()} Incident"
     risk = (payload.risk_level or ("high" if payload.confidence >= 0.8 else "moderate")).lower()
+    reported_by = (payload.reported_by or current_user["name"]).strip()
 
     with db_session() as conn:
         conn.execute(
@@ -95,8 +119,9 @@ def create_incident(payload: IncidentCreate) -> Dict[str, Any]:
             INSERT INTO incidents (
                 id, title, location, zone, latitude, longitude, timestamp,
                 detection_type, confidence, risk_level, status, hotspot_id,
-                reported_by, notes, image_url, annotated_image_url, image_hash, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, NULL, ?)
+                reported_by, notes, image_url, annotated_image_url, image_hash,
+                owner_id, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, NULL, ?, ?)
             """,
             (
                 inc_id,
@@ -110,10 +135,11 @@ def create_incident(payload: IncidentCreate) -> Dict[str, Any]:
                 payload.confidence,
                 risk,
                 payload.status,
-                payload.reported_by,
+                reported_by,
                 payload.notes,
                 payload.image_url,
                 payload.annotated_image_url,
+                current_user["id"],
                 now_iso,
             ),
         )
