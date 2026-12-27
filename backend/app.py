@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import mimetypes
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -11,6 +12,9 @@ from fastapi.staticfiles import StaticFiles
 from backend import config
 from backend.database import init_db
 from backend.routes import dashboard, detect, health, hotspots, incidents, interventions
+
+# Windows registries often omit .webp, causing StaticFiles to serve application/octet-stream.
+mimetypes.add_type("image/webp", ".webp")
 
 
 @asynccontextmanager

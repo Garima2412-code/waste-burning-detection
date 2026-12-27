@@ -11,16 +11,20 @@ from PIL import Image, ImageDraw
 from backend import config
 from backend.app import create_app
 from backend.database import init_db
+from backend.services import detection_service
 from backend.tests.asgi_helper import asgi_request, build_multipart_body
 
 
-def _make_fire_image_bytes() -> bytes:
-    """Create a synthetic JPEG containing a bright orange/red fire region for detection tests."""
+def _make_fire_image_bytes(fmt: str = "JPEG") -> bytes:
+    """Create a synthetic image containing a bright orange/red fire region for detection tests."""
     img = Image.new("RGB", (640, 480), (40, 60, 45))
     draw = ImageDraw.Draw(img)
     draw.rectangle([180, 120, 420, 340], fill=(245, 130, 25))
     buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=95)
+    if fmt == "JPEG":
+        img.save(buf, format="JPEG", quality=95)
+    else:
+        img.save(buf, format=fmt)
     return buf.getvalue()
 
 
@@ -41,12 +45,15 @@ class TestDetectionAndAPI(unittest.TestCase):
         self._orig_uploads = config.UPLOADS_DIR
         self._orig_outputs = config.OUTPUTS_DIR
         self._orig_db = config.DB_PATH
+        self._orig_model_path = config.YOLO_MODEL_PATH
 
         config.STORAGE_DIR = base / "storage"
         config.MEDIA_DIR = config.STORAGE_DIR / "media"
         config.UPLOADS_DIR = config.MEDIA_DIR / "uploads"
         config.OUTPUTS_DIR = config.MEDIA_DIR / "outputs"
         config.DB_PATH = config.STORAGE_DIR / "test.db"
+        config.YOLO_MODEL_PATH = ""
+        detection_service.reset_yolo_model_cache()
         init_db()
         self.app = create_app()
 
@@ -56,6 +63,8 @@ class TestDetectionAndAPI(unittest.TestCase):
         config.UPLOADS_DIR = self._orig_uploads
         config.OUTPUTS_DIR = self._orig_outputs
         config.DB_PATH = self._orig_db
+        config.YOLO_MODEL_PATH = self._orig_model_path
+        detection_service.reset_yolo_model_cache()
         self._tmp.cleanup()
 
     def test_health_endpoint(self):
@@ -187,6 +196,43 @@ class TestDetectionAndAPI(unittest.TestCase):
             self.app, "POST", "/detect", headers={"content-type": bad_ctype}, raw_body=bad_body
         )
         self.assertEqual(bad_status, 400)
+
+    def test_detect_webp_upload_and_media_serving(self):
+        webp_bytes = _make_fire_image_bytes(fmt="WEBP")
+        body, ctype = build_multipart_body(
+            fields={
+                "location": "WebP Field Capture",
+                "latitude": "13.1020",
+                "longitude": "77.5700",
+            },
+            file_field="file",
+            filename="fire_test.webp",
+            file_bytes=webp_bytes,
+            file_mime="image/webp",
+        )
+        status, _, resp_bytes = asgi_request(
+            self.app, "POST", "/detect", headers={"content-type": ctype}, raw_body=body
+        )
+        self.assertEqual(status, 200)
+        data = json.loads(resp_bytes)
+        self.assertTrue(data["detected"])
+        self.assertTrue(data["original_image_url"].endswith(".webp"))
+        self.assertTrue(data["annotated_image_url"].endswith("_annotated.webp"))
+        self.assertEqual(data["detector_backend"], "heuristic_spectral_fallback")
+        self.assertIsNotNone(data["incident_id"])
+
+        orig_path = "/media/uploads/" + data["original_image_url"].split("/media/uploads/")[1]
+        ann_path = "/media/outputs/" + data["annotated_image_url"].split("/media/outputs/")[1]
+        o_status, o_headers, o_bytes = asgi_request(self.app, "GET", orig_path)
+        a_status, a_headers, a_bytes = asgi_request(self.app, "GET", ann_path)
+        self.assertEqual(o_status, 200)
+        self.assertEqual(o_headers.get("content-type"), "image/webp")
+        self.assertGreater(len(o_bytes), 0)
+        self.assertEqual(a_status, 200)
+        self.assertEqual(a_headers.get("content-type"), "image/webp")
+        self.assertGreater(len(a_bytes), 0)
+        with Image.open(io.BytesIO(a_bytes)) as ann_img:
+            self.assertEqual(ann_img.format, "WEBP")
 
 
 if __name__ == "__main__":

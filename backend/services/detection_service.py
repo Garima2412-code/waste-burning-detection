@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
+import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,26 +19,166 @@ from backend.services.clustering import haversine_meters, is_valid_coordinate
 from backend.services.hotspot_sync import recompute_hotspots_in_db
 from backend.services.image_service import PreprocessResult, save_annotated_image
 
-_YOLO_MODEL = None
+logger = logging.getLogger(__name__)
+
+# Maps raw model class labels to WasteWatch AI canonical event classes.
+YOLO_CLASS_MAPPING: Dict[str, str] = {
+    "fire": "open_fire",
+    "smoke": "smoke_plume",
+}
+
+_YOLO_LOCK = threading.Lock()
+_YOLO_MODEL: Any = None
+_YOLO_MODEL_PATH: Optional[str] = None
+_YOLO_LAST_ERROR: Optional[str] = None
 
 
-def _load_yolo_model():
-    """Optionally load ultralytics YOLO model if YOLO_MODEL_PATH is configured."""
-    global _YOLO_MODEL
-    if _YOLO_MODEL is not None:
+def _resolve_model_path(raw_path: str) -> Path:
+    """Resolve a configured model path against CWD first, then the repository root."""
+    candidate = Path(raw_path).expanduser()
+    if candidate.is_absolute() or candidate.exists():
+        return candidate.resolve()
+    repo_root_candidate = config.BASE_DIR.parent / candidate
+    if repo_root_candidate.exists():
+        return repo_root_candidate.resolve()
+    return candidate.resolve()
+
+
+def reset_yolo_model_cache() -> None:
+    """Clear the cached YOLO model instance and last load error."""
+    global _YOLO_MODEL, _YOLO_MODEL_PATH, _YOLO_LAST_ERROR
+    with _YOLO_LOCK:
+        _YOLO_MODEL = None
+        _YOLO_MODEL_PATH = None
+        _YOLO_LAST_ERROR = None
+
+
+def get_yolo_model_status() -> Dict[str, Any]:
+    """Return diagnostic information about YOLO configuration and load state."""
+    configured_raw = (config.YOLO_MODEL_PATH or "").strip()
+    resolved = str(_resolve_model_path(configured_raw)) if configured_raw else None
+    with _YOLO_LOCK:
+        loaded = _YOLO_MODEL is not None and _YOLO_MODEL_PATH == resolved
+        classes = dict(_YOLO_MODEL.names) if loaded and hasattr(_YOLO_MODEL, "names") and isinstance(_YOLO_MODEL.names, dict) else (
+            {i: n for i, n in enumerate(_YOLO_MODEL.names)} if loaded and hasattr(_YOLO_MODEL, "names") and isinstance(_YOLO_MODEL.names, (list, tuple)) else None
+        )
+        error = _YOLO_LAST_ERROR
+    return {
+        "configured": bool(configured_raw),
+        "configured_path": configured_raw or None,
+        "resolved_path": resolved,
+        "loaded": loaded,
+        "detector_backend": "yolo" if loaded else "heuristic_spectral_fallback",
+        "classes": classes,
+        "confidence_threshold": config.YOLO_CONFIDENCE_THRESHOLD,
+        "iou_threshold": config.YOLO_IOU_THRESHOLD,
+        "input_size": config.YOLO_INPUT_SIZE,
+        "device": config.YOLO_DEVICE,
+        "error": error,
+    }
+
+
+def _load_yolo_model(model_path: Optional[str] = None, *, strict: bool = False):
+    """Lazily load and cache an Ultralytics YOLO model for the configured path.
+
+    Caches by resolved path in a thread-safe manner so changing
+    ``config.YOLO_MODEL_PATH`` at runtime reloads the right weights instead of
+    returning a stale model.
+
+    Args:
+        model_path: Optional explicit weights path overriding ``config.YOLO_MODEL_PATH``.
+        strict: When True, raise descriptive exceptions if weights are missing or invalid.
+            When False, log the error, record it for ``get_yolo_model_status()``, and
+            return ``None`` so callers can fall back explicitly to the heuristic detector.
+    """
+    global _YOLO_MODEL, _YOLO_MODEL_PATH, _YOLO_LAST_ERROR
+
+    raw_path = (config.YOLO_MODEL_PATH if model_path is None else model_path) or ""
+    raw_path = str(raw_path).strip()
+    if not raw_path:
+        with _YOLO_LOCK:
+            _YOLO_LAST_ERROR = None
+        if strict:
+            raise ValueError("YOLO_MODEL_PATH is not configured.")
+        return None
+
+    resolved = _resolve_model_path(raw_path)
+    resolved_str = str(resolved)
+
+    with _YOLO_LOCK:
+        if _YOLO_MODEL is not None and _YOLO_MODEL_PATH == resolved_str:
+            return _YOLO_MODEL
+
+        # Path changed or no model loaded yet: clear stale cache entry.
+        _YOLO_MODEL = None
+        _YOLO_MODEL_PATH = None
+
+        if not resolved.exists():
+            msg = f"YOLO model weights not found at '{resolved_str}' (configured: '{raw_path}')."
+            _YOLO_LAST_ERROR = msg
+            logger.error("%s", msg)
+            if strict:
+                raise FileNotFoundError(msg)
+            return None
+
+        if not resolved.is_file():
+            msg = f"YOLO model path '{resolved_str}' is not a file."
+            _YOLO_LAST_ERROR = msg
+            logger.error("%s", msg)
+            if strict:
+                raise ValueError(msg)
+            return None
+
+        try:
+            from ultralytics import YOLO  # type: ignore
+        except ImportError as exc:
+            msg = "ultralytics package is not installed; cannot load YOLO weights."
+            _YOLO_LAST_ERROR = msg
+            logger.error("%s (%s)", msg, exc)
+            if strict:
+                raise RuntimeError(msg) from exc
+            return None
+
+        try:
+            loaded_model = YOLO(resolved_str)
+        except Exception as exc:
+            msg = f"Failed to load YOLO weights from '{resolved_str}': {exc}"
+            _YOLO_LAST_ERROR = msg
+            logger.error("%s", msg)
+            if strict:
+                raise RuntimeError(msg) from exc
+            return None
+
+        _YOLO_MODEL = loaded_model
+        _YOLO_MODEL_PATH = resolved_str
+        _YOLO_LAST_ERROR = None
+        logger.info("Loaded YOLO model from '%s' with classes=%s", resolved_str, getattr(loaded_model, "names", None))
         return _YOLO_MODEL
-    if not config.YOLO_MODEL_PATH:
-        return None
-    model_path = Path(config.YOLO_MODEL_PATH)
-    if not model_path.exists():
-        return None
-    try:
-        from ultralytics import YOLO  # type: ignore
 
-        _YOLO_MODEL = YOLO(str(model_path))
-        return _YOLO_MODEL
-    except Exception:
-        return None
+
+def _validate_threshold(value: float, name: str, *, allow_zero: bool) -> float:
+    """Validate confidence or IoU threshold value."""
+    val = float(value)
+    lower_ok = val >= 0.0 if allow_zero else val > 0.0
+    if not (lower_ok and val <= 1.0):
+        comparator = "[0.0, 1.0]" if allow_zero else "(0.0, 1.0]"
+        raise ValueError(f"{name} must be in {comparator}, got {value!r}.")
+    return val
+
+
+def _map_yolo_class_name(cls_id: int, names: Any) -> str:
+    """Resolve raw class label from Ultralytics names mapping and normalize to canonical label."""
+    raw_name: Optional[Any] = None
+    if isinstance(names, dict):
+        raw_name = names.get(cls_id)
+    elif isinstance(names, (list, tuple)) and 0 <= cls_id < len(names):
+        raw_name = names[cls_id]
+    if raw_name is None:
+        return f"class_{cls_id}"
+    normalized = str(raw_name).strip().lower()
+    if not normalized:
+        return f"class_{cls_id}"
+    return YOLO_CLASS_MAPPING.get(normalized, normalized)
 
 
 def _map_box_to_original(
@@ -44,16 +186,41 @@ def _map_box_to_original(
     prep: PreprocessResult,
 ) -> List[int]:
     """Map [x1, y1, x2, y2] from letterboxed preprocessed space back to original image pixels."""
-    x1 = int(round((bbox[0] - prep.pad_x) / prep.scale))
-    y1 = int(round((bbox[1] - prep.pad_y) / prep.scale))
-    x2 = int(round((bbox[2] - prep.pad_x) / prep.scale))
-    y2 = int(round((bbox[3] - prep.pad_y) / prep.scale))
+    if prep.scale <= 0:
+        raise ValueError(f"Invalid preprocess scale factor: {prep.scale}")
+
+    bx1, bx2 = (bbox[0], bbox[2]) if bbox[0] <= bbox[2] else (bbox[2], bbox[0])
+    by1, by2 = (bbox[1], bbox[3]) if bbox[1] <= bbox[3] else (bbox[3], bbox[1])
+
+    x1 = int(round((bx1 - prep.pad_x) / prep.scale))
+    y1 = int(round((by1 - prep.pad_y) / prep.scale))
+    x2 = int(round((bx2 - prep.pad_x) / prep.scale))
+    y2 = int(round((by2 - prep.pad_y) / prep.scale))
 
     x1 = max(0, min(prep.original_width - 1, x1))
     y1 = max(0, min(prep.original_height - 1, y1))
     x2 = max(x1 + 1, min(prep.original_width, x2))
     y2 = max(y1 + 1, min(prep.original_height, y2))
     return [x1, y1, x2, y2]
+
+
+def _box_overlaps_content(bbox: List[float], prep: PreprocessResult) -> bool:
+    """Return True if a box in letterboxed space overlaps the unpadded image region."""
+    if prep.scale <= 0:
+        return False
+    bx1, bx2 = (bbox[0], bbox[2]) if bbox[0] <= bbox[2] else (bbox[2], bbox[0])
+    by1, by2 = (bbox[1], bbox[3]) if bbox[1] <= bbox[3] else (bbox[3], bbox[1])
+
+    raw_x1 = (bx1 - prep.pad_x) / prep.scale
+    raw_y1 = (by1 - prep.pad_y) / prep.scale
+    raw_x2 = (bx2 - prep.pad_x) / prep.scale
+    raw_y2 = (by2 - prep.pad_y) / prep.scale
+
+    if raw_x2 <= 0.0 or raw_y2 <= 0.0:
+        return False
+    if raw_x1 >= prep.original_width or raw_y1 >= prep.original_height:
+        return False
+    return raw_x2 > raw_x1 and raw_y2 > raw_y1
 
 
 def _run_spectral_detector(prep: PreprocessResult) -> List[Dict[str, Any]]:
@@ -114,30 +281,63 @@ def _run_spectral_detector(prep: PreprocessResult) -> List[Dict[str, Any]]:
     return detections
 
 
-def run_model_inference(prep: PreprocessResult) -> Tuple[List[Dict[str, Any]], str]:
+def run_model_inference(
+    prep: PreprocessResult,
+    *,
+    confidence_threshold: Optional[float] = None,
+    iou_threshold: Optional[float] = None,
+    model: Any = None,
+) -> Tuple[List[Dict[str, Any]], str]:
     """Run YOLO model if weights are configured, otherwise run the heuristic spectral fallback.
 
     Returns (detections, detector_backend) where detector_backend is either
     'yolo' or 'heuristic_spectral_fallback'.
     """
-    model = _load_yolo_model()
-    if model is not None:
-        results = model.predict(prep.image, imgsz=prep.target_size, verbose=False)
+    conf_thresh = _validate_threshold(
+        config.YOLO_CONFIDENCE_THRESHOLD if confidence_threshold is None else confidence_threshold,
+        "confidence_threshold",
+        allow_zero=True,
+    )
+    iou_thresh = _validate_threshold(
+        config.YOLO_IOU_THRESHOLD if iou_threshold is None else iou_threshold,
+        "iou_threshold",
+        allow_zero=False,
+    )
+
+    active_model = model if model is not None else _load_yolo_model()
+    if active_model is not None:
+        predict_kwargs: Dict[str, Any] = {
+            "imgsz": prep.target_size,
+            "conf": conf_thresh,
+            "iou": iou_thresh,
+            "verbose": False,
+        }
+        if config.YOLO_DEVICE:
+            predict_kwargs["device"] = config.YOLO_DEVICE
+
+        results = active_model.predict(prep.image, **predict_kwargs)
         formatted: List[Dict[str, Any]] = []
+        fallback_names = getattr(active_model, "names", {})
         for res in results:
-            names = getattr(res, "names", {})
+            names = getattr(res, "names", None)
+            if not names:
+                names = fallback_names
             boxes = getattr(res, "boxes", None)
             if boxes is None:
                 continue
             for box in boxes:
-                cls_id = int(box.cls[0])
-                cls_name = str(names.get(cls_id, f"class_{cls_id}"))
-                conf = round(float(box.conf[0]), 3)
+                raw_conf = float(box.conf[0])
+                if raw_conf < conf_thresh:
+                    continue
                 xyxy = [float(v) for v in box.xyxy[0].tolist()]
+                if len(xyxy) != 4 or not _box_overlaps_content(xyxy, prep):
+                    continue
+                cls_id = int(box.cls[0])
+                cls_name = _map_yolo_class_name(cls_id, names)
                 formatted.append(
                     {
                         "class": cls_name,
-                        "confidence": conf,
+                        "confidence": round(raw_conf, 3),
                         "bbox": _map_box_to_original(xyxy, prep),
                     }
                 )
