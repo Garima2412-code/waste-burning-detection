@@ -11,8 +11,8 @@ OUTPUTS_DIR = MEDIA_DIR / "outputs"
 DB_PATH = Path(os.getenv("WASTEWATCH_DB_PATH", str(STORAGE_DIR / "wastewatch.db")))
 
 MAX_IMAGE_SIZE_BYTES = int(os.getenv("WASTEWATCH_MAX_IMAGE_BYTES", str(10 * 1024 * 1024)))
-ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png"}
-ALLOWED_MIME_TYPES = {"image/jpeg", "image/jpg", "image/png"}
+ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+ALLOWED_MIME_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
 
 YOLO_INPUT_SIZE = int(os.getenv("WASTEWATCH_YOLO_INPUT_SIZE", "640"))
 YOLO_MODEL_PATH = os.getenv("YOLO_MODEL_PATH", "")

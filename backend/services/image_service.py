@@ -61,14 +61,14 @@ def validate_uploaded_image(
     ext = Path(filename or "").suffix.lower()
     if ext not in config.ALLOWED_EXTENSIONS:
         raise ImageValidationError(
-            f"Unsupported file extension '{ext or 'none'}'. Allowed: .jpg, .jpeg, .png.",
+            f"Unsupported file extension '{ext or 'none'}'. Allowed: .jpg, .jpeg, .png, .webp.",
             status_code=415,
         )
 
     mime = (content_type or "").split(";")[0].strip().lower()
     if mime and mime not in config.ALLOWED_MIME_TYPES:
         raise ImageValidationError(
-            f"Unsupported MIME type '{mime}'. Allowed: image/jpeg, image/png.",
+            f"Unsupported MIME type '{mime}'. Allowed: image/jpeg, image/png, image/webp.",
             status_code=415,
         )
 
@@ -82,24 +82,29 @@ def validate_uploaded_image(
         img = ImageOps.exif_transpose(img)
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError, SyntaxError) as exc:
         raise ImageValidationError(
-            "File content is not a valid, safe, or readable JPG/PNG image.",
+            "File content is not a valid, safe, or readable JPG/PNG/WebP image.",
             status_code=400,
         ) from exc
-    if fmt not in {"JPEG", "PNG"}:
+    if fmt not in {"JPEG", "PNG", "WEBP"}:
         raise ImageValidationError(
-            f"Decoded image format '{fmt or 'unknown'}' is not supported. Only JPEG and PNG are accepted.",
+            f"Decoded image format '{fmt or 'unknown'}' is not supported. Only JPEG, PNG, and WebP are accepted.",
             status_code=415,
         )
 
     # Ensure extension matches actual format family
-    if fmt == "JPEG" and ext == ".png":
+    if fmt == "JPEG" and ext not in {".jpg", ".jpeg"}:
         raise ImageValidationError(
-            "File extension '.png' does not match JPEG image content.",
+            f"File extension '{ext}' does not match JPEG image content.",
             status_code=400,
         )
-    if fmt == "PNG" and ext in {".jpg", ".jpeg"}:
+    if fmt == "PNG" and ext != ".png":
         raise ImageValidationError(
             f"File extension '{ext}' does not match PNG image content.",
+            status_code=400,
+        )
+    if fmt == "WEBP" and ext != ".webp":
+        raise ImageValidationError(
+            f"File extension '{ext}' does not match WebP image content.",
             status_code=400,
         )
 
@@ -176,7 +181,13 @@ def save_annotated_image(
     target_dir = outputs_dir or config.OUTPUTS_DIR
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    out_ext = ".png" if ext.lower() == ".png" else ".jpg"
+    ext_lower = ext.lower()
+    if ext_lower == ".png":
+        out_ext = ".png"
+    elif ext_lower == ".webp":
+        out_ext = ".webp"
+    else:
+        out_ext = ".jpg"
     filename = generate_unique_filename(out_ext, suffix="_annotated")
     dest = target_dir / filename
     while dest.exists():
@@ -186,6 +197,8 @@ def save_annotated_image(
     rgb = image if image.mode == "RGB" else image.convert("RGB")
     if out_ext == ".png":
         rgb.save(dest, format="PNG", optimize=True)
+    elif out_ext == ".webp":
+        rgb.save(dest, format="WEBP", quality=92)
     else:
         rgb.save(dest, format="JPEG", quality=95, subsampling=0)
 
